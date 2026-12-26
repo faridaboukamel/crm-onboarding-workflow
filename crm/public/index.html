@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Onboarding desk · Cedar &amp; Quay</title>
+  <link rel="icon" href="/icon.svg">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header>
+    <div class="brand"><strong>Cedar &amp; Quay</strong><span>Onboarding desk</span></div>
+    <nav aria-label="Sections">
+      <a href="#overview">Overview</a>
+      <a href="#new">New onboarding</a>
+      <a href="#records">Clients &amp; hires</a>
+      <a href="#approvals">Approvals <b data-count="approvals"></b></a>
+      <a href="#activity">Activity</a>
+      <a href="#problems">Problems <b data-count="problems"></b></a>
+    </nav>
+    <p class="demo">Demo with made-up data. No email leaves this app.</p>
+  </header>
+
+  <main>
+    <section id="overview" hidden>
+      <div class="title"><h1>Overview</h1><button id="run-reminders">Chase overdue tasks now</button></div>
+      <dl class="stats" data-view="stats"></dl>
+      <h2>Overdue tasks</h2>
+      <div data-view="overdue"></div>
+    </section>
+
+    <section id="new" hidden>
+      <div class="title"><h1>New onboarding</h1></div>
+      <div class="columns">
+        <form class="card" data-type="client">
+          <div class="title"><h2>New client</h2><button type="button" class="quiet" data-sample>Fill with sample</button></div>
+          <label>Company <input name="company" required maxlength="120"></label>
+          <label>Contact name <input name="contact_name" required maxlength="120"></label>
+          <label>Email <input name="email" type="email" required maxlength="200"></label>
+          <div class="pair">
+            <label>Package <select name="package"><option value="website">Website</option><option value="automation">Automation</option><option value="support">Support</option></select></label>
+            <label>Email language <select name="language"><option value="en">English</option><option value="ar">Arabic</option></select></label>
+          </div>
+          <label>Notes (optional) <textarea name="notes" rows="2" maxlength="1000"></textarea></label>
+          <button class="primary">Start client onboarding</button>
+          <output></output>
+        </form>
+        <form class="card" data-type="employee">
+          <div class="title"><h2>New hire</h2><button type="button" class="quiet" data-sample>Fill with sample</button></div>
+          <label>Full name <input name="full_name" required maxlength="120"></label>
+          <label>Personal email <input name="email" type="email" required maxlength="200"></label>
+          <div class="pair">
+            <label>Role <input name="role" required maxlength="120"></label>
+            <label>Manager <input name="manager_name" required maxlength="120"></label>
+          </div>
+          <div class="pair">
+            <label>Department <select name="department"><option value="engineering">Engineering</option><option value="operations">Operations</option><option value="sales">Sales</option></select></label>
+            <label>Start date <input name="start_date" type="date" required></label>
+          </div>
+          <div class="pair">
+            <label>Works from <select name="work_mode"><option value="remote">Home</option><option value="office">Office</option></select></label>
+            <label>Email language <select name="language"><option value="en">English</option><option value="ar">Arabic</option></select></label>
+          </div>
+          <button class="primary">Start employee onboarding</button>
+          <output></output>
+        </form>
+      </div>
+    </section>
+
+    <section id="records" hidden>
+      <div class="title"><h1>Clients &amp; hires</h1></div>
+      <div class="columns" data-view="records"></div>
+    </section>
+
+    <section id="approvals" hidden>
+      <div class="title"><h1>Approvals</h1></div>
+      <p class="lead">Welcome emails wait here. Nothing is sent until you approve it.</p>
+      <div data-view="drafts"></div>
+    </section>
+
+    <section id="activity" hidden>
+      <div class="title"><h1>Activity</h1></div>
+      <div class="columns">
+        <div><h2>Team messages</h2><div data-view="notifications"></div></div>
+        <div><h2>Outbox (mock)</h2><div data-view="outbox"></div></div>
+      </div>
+    </section>
+
+    <section id="problems" hidden>
+      <div class="title"><h1>Problems</h1><button id="outage" hidden>Simulate CRM outage</button></div>
+      <h2>Form submissions</h2>
+      <div data-view="submissions"></div>
+      <h2>Error log</h2>
+      <div data-view="errors"></div>
+    </section>
+  </main>
+  <div id="toast" role="status"></div>
+</body>
+</html>
