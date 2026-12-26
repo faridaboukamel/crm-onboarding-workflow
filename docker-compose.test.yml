@@ -1,0 +1,20 @@
+# Adds a stand-in for Slack and Notion, so the end-to-end test also covers the optional steps.
+# docker compose -f docker-compose.yml -f docker-compose.test.yml up --build -d --wait
+services:
+  stub:
+    image: node:24-alpine
+    command: node /stub.js
+    init: true
+    volumes: ["./test/stub.js:/stub.js:ro"]
+    ports: ["127.0.0.1:4000:4000"]
+  crm:
+    environment:
+      SLACK_CHANNEL: C0TEST
+      SLACK_API_URL: http://stub:4000/slack
+      NOTION_DATA_SOURCE_ID: test-data-source
+      NOTION_API_URL: http://stub:4000/notion
+  n8n:
+    environment:
+      SLACK_BOT_TOKEN: test-slack
+      NOTION_TOKEN: test-notion
+      N8N_SSRF_ALLOWED_HOSTNAMES: crm,stub

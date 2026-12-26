@@ -1,0 +1,58 @@
+# Ports are bound to 127.0.0.1: this is a local demo, and the dashboard has no sign-in.
+services:
+  crm:
+    build:
+      context: .
+      dockerfile: crm/Dockerfile
+    ports: ["127.0.0.1:3000:3000"]
+    environment:
+      CRM_API_TOKEN: ${CRM_API_TOKEN:-demo-crm-token}
+      WEBHOOK_TOKEN: ${WEBHOOK_TOKEN:-demo-webhook-token}
+      TIMEZONE: ${TIMEZONE:-Asia/Dubai}
+      DEMO_MODE: ${DEMO_MODE:-true}
+      N8N_URL: http://n8n:5678
+      SLACK_CHANNEL: ${SLACK_CHANNEL:-}
+      NOTION_DATA_SOURCE_ID: ${NOTION_DATA_SOURCE_ID:-}
+    volumes: [crm-data:/data]
+    init: true
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  n8n:
+    image: n8nio/n8n:3.7.6
+    entrypoint: ["sh", "/setup/start.sh"]
+    ports: ["127.0.0.1:5678:5678"]
+    environment:
+      CRM_API_TOKEN: ${CRM_API_TOKEN:-demo-crm-token}
+      WEBHOOK_TOKEN: ${WEBHOOK_TOKEN:-demo-webhook-token}
+      SLACK_BOT_TOKEN: ${SLACK_BOT_TOKEN:-}
+      NOTION_TOKEN: ${NOTION_TOKEN:-}
+      REIMPORT_WORKFLOWS: ${REIMPORT_WORKFLOWS:-false}
+      GENERIC_TIMEZONE: ${TIMEZONE:-Asia/Dubai}
+      N8N_LISTEN_ADDRESS: 0.0.0.0 # the default (::) fails on Docker hosts without IPv6
+      N8N_SECURE_COOKIE: "false" # the local editor is plain http
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+      # Workflows may call the CRM and public sites, but nothing else on the private network.
+      N8N_SSRF_PROTECTION_ENABLED: "true"
+      N8N_SSRF_ALLOWED_HOSTNAMES: crm
+    volumes:
+      - n8n-data:/home/node/.n8n
+      - ./n8n/start.sh:/setup/start.sh:ro
+      - ./n8n/credentials.js:/setup/credentials.js:ro
+      - ./n8n/workflows:/setup/workflows:ro
+    depends_on:
+      crm: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:5678/healthz/readiness"]
+      interval: 5s
+      timeout: 3s
+      retries: 40
+
+volumes:
+  crm-data:
+  n8n-data:
