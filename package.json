@@ -1,0 +1,14 @@
+{
+  "name": "crm-onboarding-workflow",
+  "version": "1.0.0",
+  "private": true,
+  "description": "n8n workflows that onboard new clients and new hires, with a small mock CRM so everything runs without accounts.",
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node crm/server.js",
+    "test": "node --test \"test/*.test.js\"",
+    "e2e": "node scripts/e2e.js"
+  }
+}
