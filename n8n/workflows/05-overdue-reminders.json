@@ -1,0 +1,349 @@
+{
+  "id": "overdue-reminders",
+  "name": "Overdue task reminders",
+  "nodes": [
+    {
+      "id": "c450da47-db28-571d-977b-6da75438bc5e",
+      "name": "Weekdays at 9:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9 * * 1-5"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "1a6969ec-9e66-54c2-a2c7-5f12d3402692",
+      "name": "Run now button",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        400
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "run-reminders",
+        "authentication": "headerAuth",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "webhookId": "ca9e1ea9-b354-5dc9-a709-58f820a157c7",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "webhook-token",
+          "name": "Webhook token"
+        }
+      }
+    },
+    {
+      "id": "8c1876b1-9996-5f53-b842-a80e0db5efc3",
+      "name": "Get overdue tasks",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        300
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "http://crm:3000/api/tasks/overdue",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "crm-api-token",
+          "name": "CRM API token"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "cd1774be-d75e-5daa-b80e-d947803f9ee6",
+      "name": "Group by owner",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        460,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const { today, tasks } = $input.first().json;\nconst line = (task) => `${task.title} for ${task.record_name} (${task.days_late} ${task.days_late === 1 ? 'day' : 'days'} late)`;\nconst messages = [];\n\n// One digest per owner is easier to act on than one message per task.\nfor (const owner of [...new Set(tasks.map((task) => task.owner))]) {\n  const own = tasks.filter((task) => task.owner === owner);\n  messages.push({ key: `overdue:${today}:${owner}`, channel: `#${owner}`,\n    text: `Overdue: ${own.map(line).join('; ')}`.slice(0, 2900), title: null });\n}\n\nconst ESCALATE_AFTER_DAYS = 3;\nconst late = tasks.filter((task) => task.days_late >= ESCALATE_AFTER_DAYS);\nif (late.length > 0) {\n  messages.push({ key: `escalation:${today}`, channel: '#team-leads',\n    text: `Needs a push: ${late.map((task) => `${line(task)}, owner ${task.owner}`).join('; ')}`.slice(0, 2900), title: null });\n}\n\nreturn [{ json: { any: tasks.length > 0, today, task_ids: tasks.map((task) => task.id), messages } }];\n"
+      }
+    },
+    {
+      "id": "3564182a-07e4-5702-9a96-6dd6deec1632",
+      "name": "Anything overdue?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        680,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "b51e785b-5d60-5769-9c9c-efd4d059dd7b",
+              "leftValue": "={{ $json.any }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "89756fb1-bd6f-52f5-b4ee-7ffaf5422903",
+      "name": "One item per message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        200
+      ],
+      "parameters": {
+        "jsCode": "return $input.first().json.messages.map((message) => ({ json: message }));\n"
+      }
+    },
+    {
+      "id": "4742989b-416e-5e11-b9c8-d8b796779322",
+      "name": "Send reminders",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1120,
+        200
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "onboarding-notify"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "fb63efd4-2ddc-535e-b1cb-23fc4eec256c",
+      "name": "Mark as reminded today",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1340,
+        200
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://crm:3000/api/reminders",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ task_ids: $('Group by owner').first().json.task_ids, day: $('Group by owner').first().json.today }) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "crm-api-token",
+          "name": "CRM API token"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "executeOnce": true
+    },
+    {
+      "id": "c112a7b9-cb6b-542c-8b11-8a47e76d019a",
+      "name": "Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const { task_ids, messages } = $('Group by owner').first().json;\nreturn [{ json: { tasks: task_ids.length, messages: messages.length } }];\n"
+      }
+    },
+    {
+      "id": "e9dfc955-a8b0-5ea9-80cb-8c31b76b0139",
+      "name": "Note: Chase overdue work",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        20
+      ],
+      "parameters": {
+        "content": "## Chase overdue work\nOne digest per owner per day. Tasks 3 or more days late also go to the team leads.",
+        "width": 880,
+        "height": 560,
+        "color": 5
+      }
+    },
+    {
+      "id": "806ebefa-564c-5701-a4ac-ec27afe93b2d",
+      "name": "Note: Safe to run twice",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        860,
+        20
+      ],
+      "parameters": {
+        "content": "## Safe to run twice\nTasks are marked only after the messages are saved, and each message has a daily key.",
+        "width": 880,
+        "height": 560,
+        "color": 4
+      }
+    }
+  ],
+  "connections": {
+    "Weekdays at 9:00": {
+      "main": [
+        [
+          {
+            "node": "Get overdue tasks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get overdue tasks": {
+      "main": [
+        [
+          {
+            "node": "Group by owner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Group by owner": {
+      "main": [
+        [
+          {
+            "node": "Anything overdue?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Anything overdue?": {
+      "main": [
+        [
+          {
+            "node": "One item per message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One item per message": {
+      "main": [
+        [
+          {
+            "node": "Send reminders",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send reminders": {
+      "main": [
+        [
+          {
+            "node": "Mark as reminded today",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark as reminded today": {
+      "main": [
+        [
+          {
+            "node": "Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now button": {
+      "main": [
+        [
+          {
+            "node": "Get overdue tasks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Dubai",
+    "errorWorkflow": "onboarding-errors"
+  },
+  "active": false,
+  "pinData": {},
+  "tags": []
+}

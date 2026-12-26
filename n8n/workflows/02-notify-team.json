@@ -1,0 +1,381 @@
+{
+  "id": "onboarding-notify",
+  "name": "Notify team",
+  "nodes": [
+    {
+      "id": "655ee94d-6092-5809-9a51-a0e7f29616ca",
+      "name": "Messages to send",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "3f0d1907-0fbd-549e-9d49-0e109d427c7f",
+      "name": "Save to CRM feed",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://crm:3000/api/notifications",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ key: $json.key, channel: $json.channel, text: $json.text }) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "crm-api-token",
+          "name": "CRM API token"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "3ed9d2b5-6961-53e3-a77b-a31e59ea3da2",
+      "name": "New, and Slack is on?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        460,
+        180
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "74477e20-751f-5815-b80b-2d04bb66a26b",
+              "leftValue": "={{ $json.created && !!$json.integrations.slack }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "367bf8a0-d3f6-5577-9af9-5131a0595656",
+      "name": "New, and Notion is on?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        460,
+        440
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "3973bf1f-322c-5683-9572-b291522ddabc",
+              "leftValue": "={{ $json.created && !!$json.integrations.notion && !!$('Messages to send').item.json.title }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "77642604-a7cf-5391-abf7-e4525744e43e",
+      "name": "Post to Slack",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        700,
+        180
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.integrations.slack.url }}/chat.postMessage",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  channel: $json.integrations.slack.channel,\n  text: `*${$('Messages to send').item.json.channel}* ${$('Messages to send').item.json.text}`\n    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'),\n  unfurl_links: false,\n}) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "slack-bot-token",
+          "name": "Slack bot token"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "8c297d94-a006-5f1d-ba46-0dfb89a3f3b5",
+      "name": "Add page to Notion",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        700,
+        440
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.integrations.notion.url }}/pages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Notion-Version",
+              "value": "2026-12-01"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  parent: { type: 'data_source_id', data_source_id: $json.integrations.notion.data_source_id },\n  properties: { Name: { title: [{ text: { content: $('Messages to send').item.json.title } }] } },\n  children: [{ object: 'block', type: 'paragraph', paragraph: { rich_text: [{ text: { content: $('Messages to send').item.json.text.slice(0, 2000) } }] } }],\n}) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "notion-token",
+          "name": "Notion token"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "fc429292-d3c0-5805-93a3-7b6798d60fd2",
+      "name": "Did it fail?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        940,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "4299e8d7-7a74-5b52-a149-a01b821700a9",
+              "leftValue": "={{ !!$json.error || $json.ok === false }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "e058df7f-a682-54e0-833e-6a201da05587",
+      "name": "Log the warning",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1180,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://crm:3000/api/errors",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ workflow: 'Notify team', node: 'Slack or Notion', message: `Optional message was not delivered: ${$json.error?.message ?? $json.error ?? 'unknown'}`.slice(0, 500), execution_id: $execution.id }) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "crm-api-token",
+          "name": "CRM API token"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "33598750-d0fd-58a2-b42b-b71ba59e10f0",
+      "name": "Note: Shared by the other workflows",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -20
+      ],
+      "parameters": {
+        "content": "## Shared by the other workflows\nThe CRM feed is always written. It refuses a repeated key, so retries never notify twice.",
+        "width": 440,
+        "height": 640,
+        "color": 4
+      }
+    },
+    {
+      "id": "0ddff7a9-61d0-54ca-bc00-286704e9353d",
+      "name": "Note: Optional: Slack and Notion",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        420,
+        -20
+      ],
+      "parameters": {
+        "content": "## Optional: Slack and Notion\nOff until .env is filled in. A failure here is logged but never blocks onboarding.",
+        "width": 920,
+        "height": 640,
+        "color": 7
+      }
+    }
+  ],
+  "connections": {
+    "Messages to send": {
+      "main": [
+        [
+          {
+            "node": "Save to CRM feed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save to CRM feed": {
+      "main": [
+        [
+          {
+            "node": "New, and Slack is on?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "New, and Notion is on?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "New, and Slack is on?": {
+      "main": [
+        [
+          {
+            "node": "Post to Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post to Slack": {
+      "main": [
+        [
+          {
+            "node": "Did it fail?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Did it fail?": {
+      "main": [
+        [
+          {
+            "node": "Log the warning",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "New, and Notion is on?": {
+      "main": [
+        [
+          {
+            "node": "Add page to Notion",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Add page to Notion": {
+      "main": [
+        [
+          {
+            "node": "Did it fail?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Dubai",
+    "errorWorkflow": "onboarding-errors"
+  },
+  "active": false,
+  "pinData": {},
+  "tags": []
+}

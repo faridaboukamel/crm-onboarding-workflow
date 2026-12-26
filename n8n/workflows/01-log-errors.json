@@ -1,0 +1,108 @@
+{
+  "id": "onboarding-errors",
+  "name": "Log errors",
+  "nodes": [
+    {
+      "id": "6584e208-fdc4-543e-b8c1-21f9dbc97f3d",
+      "name": "When a workflow fails",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "e0fa6788-4a3b-5248-938f-4acc032c33e1",
+      "name": "Shorten the error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const { workflow = {}, execution = {} } = $input.first().json;\n// n8n puts a general hint in message, and what the server actually said in description.\nconst reason = [execution.error?.description, execution.error?.message].filter(Boolean).join(' | ') || 'Unknown error';\n// A failure in the trigger itself arrives without an execution, so fall back to safe defaults.\nreturn [{ json: {\n  workflow: workflow.name ?? 'Unknown workflow',\n  node: execution.lastNodeExecuted ?? 'Trigger',\n  message: reason.slice(0, 500),\n  execution_id: execution.id == null ? null : String(execution.id),\n} }];\n"
+      }
+    },
+    {
+      "id": "495a0e8c-11f7-5ebf-b6db-9c7e22f603a4",
+      "name": "Save to error log",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://crm:3000/api/errors",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "crm-api-token",
+          "name": "CRM API token"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "da74b89e-9e78-5e30-80dc-f4c866e54129",
+      "name": "Note: Every workflow reports here",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        60
+      ],
+      "parameters": {
+        "content": "## Every workflow reports here\nHTTP steps are tried 3 times, 2 seconds apart. Only a failure that survives that ends up in the error log, where a person can replay the submission.",
+        "width": 660,
+        "height": 400,
+        "color": 3
+      }
+    }
+  ],
+  "connections": {
+    "When a workflow fails": {
+      "main": [
+        [
+          {
+            "node": "Shorten the error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Shorten the error": {
+      "main": [
+        [
+          {
+            "node": "Save to error log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Dubai"
+  },
+  "active": false,
+  "pinData": {},
+  "tags": []
+}

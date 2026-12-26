@@ -1,0 +1,575 @@
+{
+  "id": "client-onboarding",
+  "name": "Client onboarding",
+  "nodes": [
+    {
+      "id": "1811562d-47d2-5b04-9c25-dd318c311eff",
+      "name": "Client form",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "client-onboarding",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "6a16908b-644a-5e6c-9a31-f32bcb8adc25",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "webhook-token",
+          "name": "Webhook token"
+        }
+      }
+    },
+    {
+      "id": "b6b4b6c7-cee9-5bc7-b95f-1393bcf7a6f4",
+      "name": "Validate form",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        190,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Form text is untrusted. Keep it as plain single-line data: no control characters,\n// no invisible text-direction tricks, and a length limit.\nconst clean = (value, max = 120) => typeof value !== 'string' ? '' : value\n  .normalize('NFC')\n  .replace(/[\\p{Cc}\\p{Zl}\\p{Zp}]+/gu, ' ')\n  .replace(/[\\u200B\\u200E\\u200F\\u202A-\\u202E\\u2060-\\u2069\\uFEFF]/g, '')\n  .replace(/\\s+/g, ' ').trim().slice(0, max);\nconst EMAIL = /^[^\\s@<>\"',;]+@[^\\s@<>\"',;]+\\.[^\\s@<>\"',;]+$/;\nconst PACKAGES = ['website', 'automation', 'support'];\n\nconst input = $input.first().json.body ?? {};\nconst data = {\n  company: clean(input.company),\n  contact_name: clean(input.contact_name),\n  email: clean(input.email, 200).toLowerCase(),\n  package: clean(input.package).toLowerCase(),\n  language: clean(input.language).toLowerCase() || 'en',\n  notes: clean(input.notes, 1000),\n};\n\nconst errors = [];\nif (!data.company) errors.push('company is required');\nif (!data.contact_name) errors.push('contact_name is required');\nif (!EMAIL.test(data.email)) errors.push('email is not valid');\nif (!PACKAGES.includes(data.package)) errors.push(`package must be one of: ${PACKAGES.join(', ')}`);\nif (!['en', 'ar'].includes(data.language)) errors.push('language must be en or ar');\n\nreturn [{ json: { valid: errors.length === 0, errors, data } }];\n"
+      }
+    },
+    {
+      "id": "e7157c0d-5fc8-5a55-b336-caa79074cedc",
+      "name": "Is it valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        380,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "522c5e02-fca7-5fe3-9f85-8ddbc5c05cda",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "01edd840-cdc1-5251-b368-eeecc3fbdb56",
+      "name": "Reply: fix the form",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        570,
+        500
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ result: 'invalid', errors: $json.errors }) }}",
+        "options": {
+          "responseCode": 400
+        }
+      }
+    },
+    {
+      "id": "e45da73c-9963-5fe1-b27d-471bba591935",
+      "name": "Create client record",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        770,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://crm:3000/api/records",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ type: 'client', email: $json.data.email, name: $json.data.company, language: $json.data.language, details: { contact_name: $json.data.contact_name, package: $json.data.package, notes: $json.data.notes } }) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "crm-api-token",
+          "name": "CRM API token"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "5e7154de-c9d8-5864-81bf-d05eb5887ed5",
+      "name": "Already onboarded?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        960,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "7ab75cf9-fd74-570b-87cc-f1cf8020b7f4",
+              "leftValue": "={{ $json.record.status === 'active' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "78f573d0-cf9b-539e-b7af-2654fbe89992",
+      "name": "Reply: duplicate",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1150,
+        140
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ result: 'duplicate', record_id: $json.record.id }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "e1ccf113-9a99-5383-8a8a-62c96c21d71b",
+      "name": "Build client tasks",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1350,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Use the record the CRM stored, not the form, so a resumed run matches the first one.\nconst { record, today } = $('Create client record').first().json;\n\nconst DAY = 86400000;\n// Weekends (Saturday and Sunday) are not working days, so move a due date off them.\nfunction dueDate(from, offset) {\n  let time = Date.parse(from) + offset * DAY;\n  const step = offset < 0 ? -1 : 1; // work due before a deadline moves earlier, not later\n  while ([0, 6].includes(new Date(time).getUTCDay())) time += step * DAY;\n  return new Date(time).toISOString().slice(0, 10);\n}\n\n// [key, title, owner, days after sign-up]\nconst EVERY_CLIENT = [\n  ['contract', 'Send contract for signature', 'accounts', 1],\n  ['invoice', 'Issue first invoice', 'finance', 2],\n  ['kickoff', 'Hold kickoff call', 'accounts', 5],\n];\nconst BY_PACKAGE = {\n  website: [\n    ['brand', 'Collect logo, colours and page copy', 'design', 4],\n    ['hosting', 'Get domain and hosting access', 'tech', 4],\n  ],\n  automation: [\n    ['process', 'Map the current process with the client', 'tech', 4],\n    ['access', 'Get test accounts for the tools involved', 'tech', 6],\n  ],\n  support: [\n    ['channels', 'Set up support inbox and hours', 'support', 3],\n    ['handover', 'Collect known issues and login list', 'support', 4],\n  ],\n};\n\nconst tasks = [...EVERY_CLIENT, ...BY_PACKAGE[record.details.package]]\n  .map(([key, title, owner, offset]) => ({ key, title, owner, due_date: dueDate(today, offset) }));\nreturn [{ json: { tasks } }];\n"
+      }
+    },
+    {
+      "id": "ca32eb87-b16f-576d-bd1e-37c7fbde004b",
+      "name": "Save tasks",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=http://crm:3000/api/records/{{ $('Create client record').first().json.record.id }}/tasks",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "crm-api-token",
+          "name": "CRM API token"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "99e5717d-8032-5817-a72b-d004709c99aa",
+      "name": "Write welcome draft",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1730,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const { record } = $('Create client record').first().json;\nconst name = record.details.contact_name;\nconst tasks = $('Build client tasks').first().json.tasks;\nconst kickoff = tasks.find((task) => task.key === 'kickoff').due_date;\n\nconst drafts = {\n  en: {\n    subject: `Welcome to Cedar & Quay, ${name}`,\n    body: `Hi ${name},\n\nThank you for choosing Cedar & Quay. We are getting everything ready for ${record.name}.\n\nWhat happens next:\n1. You will receive the contract to sign.\n2. We will send your first invoice.\n3. We would like to hold a kickoff call by ${kickoff}. Please reply with a time that suits you.\n\nIf anything is unclear, just reply to this email.\n\nThe Cedar & Quay team`,\n  },\n  ar: {\n    subject: `أهلاً بك في Cedar & Quay، ${name}`,\n    body: `مرحباً ${name}،\n\nشكراً لاختيارك Cedar & Quay. نعمل الآن على تجهيز كل ما يلزم لـ ${record.name}.\n\nالخطوات القادمة:\n1. سيصلك العقد للتوقيع.\n2. سنرسل لك الفاتورة الأولى.\n3. نود عقد مكالمة تعريفية في موعد أقصاه ${kickoff}. يرجى الرد بالوقت المناسب لك.\n\nإذا كان لديك أي سؤال، يكفي أن ترد على هذه الرسالة.\n\nفريق Cedar & Quay`,\n  },\n};\nreturn [{ json: { language: record.language, ...drafts[record.language] } }];\n"
+      }
+    },
+    {
+      "id": "02e0f915-5ed7-5f38-88f2-c177553eec98",
+      "name": "Save draft for approval",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1920,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=http://crm:3000/api/records/{{ $('Create client record').first().json.record.id }}/draft",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "crm-api-token",
+          "name": "CRM API token"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "eafb2a7d-1a3f-5af3-a12a-bafc367f7dbf",
+      "name": "Write team messages",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2120,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const { record } = $('Create client record').first().json;\nconst { tasks } = $('Build client tasks').first().json;\nreturn [{ json: {\n  // The key makes a repeat of this message a no-op.\n  key: `onboarding:${record.id}:accounts`,\n  channel: '#accounts',\n  text: `New client: ${record.name} (${record.details.package}). ${tasks.length} tasks created. Welcome email is waiting for approval.`,\n  title: record.name,\n} }];\n"
+      }
+    },
+    {
+      "id": "3af4833f-d4c1-54e2-9035-bb9099f2adf9",
+      "name": "Notify team",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        2310,
+        300
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "onboarding-notify"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "7d307343-2dca-50a2-80c2-26c732860263",
+      "name": "Mark as active",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2500,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=http://crm:3000/api/records/{{ $('Create client record').first().json.record.id }}/activate",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({}) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "crm-api-token",
+          "name": "CRM API token"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "executeOnce": true
+    },
+    {
+      "id": "4543fa1e-a64a-5398-b55a-d51320d56b94",
+      "name": "Reply: done",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        2690,
+        300
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ result: 'done', record_id: $('Create client record').first().json.record.id, tasks: $('Build client tasks').first().json.tasks.length }) }}",
+        "options": {
+          "responseCode": 201
+        }
+      }
+    },
+    {
+      "id": "ca2b5b02-d89a-5412-a16a-a8f225348d81",
+      "name": "Note: 1. Check the form",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -60
+      ],
+      "parameters": {
+        "content": "## 1. Check the form\nUntrusted text is cleaned and validated. A bad form gets a clear 400 reply.",
+        "width": 780,
+        "height": 720,
+        "color": 4
+      }
+    },
+    {
+      "id": "00b9867c-a54e-5c3b-b65f-ba0e0e795552",
+      "name": "Note: 2. Avoid duplicates",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        730,
+        -60
+      ],
+      "parameters": {
+        "content": "## 2. Avoid duplicates\nThe CRM allows one record per email. An unfinished record is picked up where it stopped.",
+        "width": 570,
+        "height": 720,
+        "color": 5
+      }
+    },
+    {
+      "id": "fda38a90-3da9-5506-9b0d-45ce9237993b",
+      "name": "Note: 3. Set up the work",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1310,
+        -60
+      ],
+      "parameters": {
+        "content": "## 3. Set up the work\nTasks and the welcome draft are saved. The draft cannot send itself: a person approves it in the CRM.",
+        "width": 760,
+        "height": 720,
+        "color": 6
+      }
+    },
+    {
+      "id": "138e338c-1da2-5477-8253-d1776d7d23b3",
+      "name": "Note: 4. Tell the team, then finish",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2080,
+        -60
+      ],
+      "parameters": {
+        "content": "## 4. Tell the team, then finish\nThe record is marked active last, so a failed run can always be retried.",
+        "width": 760,
+        "height": 720,
+        "color": 3
+      }
+    }
+  ],
+  "connections": {
+    "Client form": {
+      "main": [
+        [
+          {
+            "node": "Validate form",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate form": {
+      "main": [
+        [
+          {
+            "node": "Is it valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is it valid?": {
+      "main": [
+        [
+          {
+            "node": "Create client record",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reply: fix the form",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create client record": {
+      "main": [
+        [
+          {
+            "node": "Already onboarded?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Already onboarded?": {
+      "main": [
+        [
+          {
+            "node": "Reply: duplicate",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build client tasks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build client tasks": {
+      "main": [
+        [
+          {
+            "node": "Save tasks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save tasks": {
+      "main": [
+        [
+          {
+            "node": "Write welcome draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write welcome draft": {
+      "main": [
+        [
+          {
+            "node": "Save draft for approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save draft for approval": {
+      "main": [
+        [
+          {
+            "node": "Write team messages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write team messages": {
+      "main": [
+        [
+          {
+            "node": "Notify team",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify team": {
+      "main": [
+        [
+          {
+            "node": "Mark as active",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark as active": {
+      "main": [
+        [
+          {
+            "node": "Reply: done",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Dubai",
+    "errorWorkflow": "onboarding-errors"
+  },
+  "active": false,
+  "pinData": {},
+  "tags": []
+}

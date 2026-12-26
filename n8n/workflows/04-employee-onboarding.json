@@ -1,0 +1,575 @@
+{
+  "id": "employee-onboarding",
+  "name": "Employee onboarding",
+  "nodes": [
+    {
+      "id": "bab46e87-9dfe-5bf5-8bd1-45a686da4b7b",
+      "name": "Employee form",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "employee-onboarding",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "3865f4e0-553f-52c9-bcef-933d06a1d05d",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "webhook-token",
+          "name": "Webhook token"
+        }
+      }
+    },
+    {
+      "id": "b4c183da-9d76-5c8f-883e-1f36e0e2aadb",
+      "name": "Validate form",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        190,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Form text is untrusted. Keep it as plain single-line data: no control characters,\n// no invisible text-direction tricks, and a length limit.\nconst clean = (value, max = 120) => typeof value !== 'string' ? '' : value\n  .normalize('NFC')\n  .replace(/[\\p{Cc}\\p{Zl}\\p{Zp}]+/gu, ' ')\n  .replace(/[\\u200B\\u200E\\u200F\\u202A-\\u202E\\u2060-\\u2069\\uFEFF]/g, '')\n  .replace(/\\s+/g, ' ').trim().slice(0, max);\nconst EMAIL = /^[^\\s@<>\"',;]+@[^\\s@<>\"',;]+\\.[^\\s@<>\"',;]+$/;\nconst DEPARTMENTS = ['engineering', 'operations', 'sales'];\n\nconst isRealDate = (text) => /^\\d{4}-\\d{2}-\\d{2}$/.test(text)\n  && !Number.isNaN(Date.parse(text))\n  && new Date(text).toISOString().startsWith(text); // rejects 2026-02-31\n\nconst input = $input.first().json.body ?? {};\nconst data = {\n  full_name: clean(input.full_name),\n  email: clean(input.email, 200).toLowerCase(),\n  role: clean(input.role),\n  department: clean(input.department).toLowerCase(),\n  start_date: clean(input.start_date),\n  work_mode: clean(input.work_mode).toLowerCase(),\n  manager_name: clean(input.manager_name),\n  language: clean(input.language).toLowerCase() || 'en',\n};\n\nconst errors = [];\nif (!data.full_name) errors.push('full_name is required');\nif (!EMAIL.test(data.email)) errors.push('email is not valid');\nif (!data.role) errors.push('role is required');\nif (!DEPARTMENTS.includes(data.department)) errors.push(`department must be one of: ${DEPARTMENTS.join(', ')}`);\nif (!isRealDate(data.start_date)) errors.push('start_date must be a real date, YYYY-MM-DD');\nif (!['remote', 'office'].includes(data.work_mode)) errors.push('work_mode must be remote or office');\nif (!data.manager_name) errors.push('manager_name is required');\nif (!['en', 'ar'].includes(data.language)) errors.push('language must be en or ar');\n\nreturn [{ json: { valid: errors.length === 0, errors, data } }];\n"
+      }
+    },
+    {
+      "id": "1922f809-79d4-5bf9-8cbc-5f09b3ee02b4",
+      "name": "Is it valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        380,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "5c333564-6588-5c53-8455-c3572d7375f3",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "861062d0-e1c0-5784-958b-f712a8a4e62d",
+      "name": "Reply: fix the form",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        570,
+        500
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ result: 'invalid', errors: $json.errors }) }}",
+        "options": {
+          "responseCode": 400
+        }
+      }
+    },
+    {
+      "id": "7e1617a0-e667-5426-b425-3863d1a0a114",
+      "name": "Create employee record",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        770,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://crm:3000/api/records",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ type: 'employee', email: $json.data.email, name: $json.data.full_name, language: $json.data.language, details: { role: $json.data.role, department: $json.data.department, start_date: $json.data.start_date, work_mode: $json.data.work_mode, manager_name: $json.data.manager_name } }) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "crm-api-token",
+          "name": "CRM API token"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "2ad6634e-8e40-530d-8106-7457d1f25301",
+      "name": "Already onboarded?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        960,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "ac5c59cb-9f56-548e-a8f5-ea5f33ecbf30",
+              "leftValue": "={{ $json.record.status === 'active' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "46ab2b00-dc0f-540c-b57a-b773c9dc7584",
+      "name": "Reply: duplicate",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1150,
+        140
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ result: 'duplicate', record_id: $json.record.id }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "26741f22-2c91-579e-9fac-750b2a991018",
+      "name": "Build employee tasks",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1350,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Use the record the CRM stored, not the form, so a resumed run matches the first one.\nconst { record, today } = $('Create employee record').first().json;\n\nconst DAY = 86400000;\n// Weekends (Saturday and Sunday) are not working days, so move a due date off them.\nfunction dueDate(from, offset) {\n  let time = Date.parse(from) + offset * DAY;\n  const step = offset < 0 ? -1 : 1; // work due before a deadline moves earlier, not later\n  while ([0, 6].includes(new Date(time).getUTCDay())) time += step * DAY;\n  return new Date(time).toISOString().slice(0, 10);\n}\n\n// [key, title, owner, days from start date (negative = before)]\nconst EVERYONE = [\n  ['contract', 'Collect signed contract and ID', 'hr', -7],\n  ['accounts', 'Create email and app accounts', 'it', -3],\n  ['welcome', 'Hold first-day welcome call', 'manager', 0],\n  ['policies', 'Confirm policies are read and signed', 'hr', 3],\n  ['checkin', 'Hold 30-day check-in', 'manager', 30],\n];\nconst BY_WORK_MODE = {\n  remote: [['laptop', 'Ship laptop to home address', 'it', -7]],\n  office: [['desk', 'Prepare desk, laptop and access card', 'it', -2]],\n};\nconst BY_DEPARTMENT = {\n  engineering: [['repos', 'Grant code repository access', 'it', 0]],\n  operations: [['tools', 'Walk through the CRM and ticket desk', 'manager', 1]],\n  sales: [['pipeline', 'Share price list and sales pipeline', 'manager', 1]],\n};\n\nconst { work_mode, department, start_date } = record.details;\nconst tasks = [...EVERYONE, ...BY_WORK_MODE[work_mode], ...BY_DEPARTMENT[department]]\n  .map(([key, title, owner, offset]) => {\n    const due = dueDate(start_date, offset);\n    // Someone starting tomorrow should not create tasks that are already a week late.\n    return { key, title, owner, due_date: due < today ? today : due };\n  });\nreturn [{ json: { tasks } }];\n"
+      }
+    },
+    {
+      "id": "d0349f1a-6b34-58b6-baea-cbb022f017ae",
+      "name": "Save tasks",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=http://crm:3000/api/records/{{ $('Create employee record').first().json.record.id }}/tasks",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "crm-api-token",
+          "name": "CRM API token"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "121de03e-e38b-57f3-a762-eb3255e53ad6",
+      "name": "Write welcome draft",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1730,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const { record } = $('Create employee record').first().json;\nconst { role, start_date, manager_name, work_mode } = record.details;\nconst remote = work_mode === 'remote';\n\nconst drafts = {\n  en: {\n    subject: `Welcome to the team, ${record.name}`,\n    body: `Hi ${record.name},\n\nWe are happy to have you join Cedar & Quay as ${role}. Your first day is ${start_date}.\n\nBefore you start:\n1. Please send HR your signed contract and a copy of your ID.\n2. ${remote ? 'We will ship your laptop to your home. Please reply with your address and phone number.' : 'Your desk, laptop and access card will be ready at the office.'}\n3. ${manager_name} will meet you on your first day.\n\nIf you have any questions, just reply to this email.\n\nThe Cedar & Quay team`,\n  },\n  ar: {\n    subject: `أهلاً بك في الفريق، ${record.name}`,\n    body: `مرحباً ${record.name}،\n\nيسعدنا انضمامك إلى Cedar & Quay بوظيفة ${role}. يومك الأول هو ${start_date}.\n\nقبل البدء:\n1. يرجى إرسال العقد الموقّع ونسخة من الهوية إلى قسم الموارد البشرية.\n2. ${remote ? 'سنشحن الحاسوب المحمول إلى منزلك. يرجى الرد بالعنوان ورقم الهاتف.' : 'سيكون مكتبك وحاسوبك وبطاقة الدخول جاهزة في المكتب.'}\n3. موعدك في اليوم الأول سيكون مع ${manager_name}.\n\nإذا كان لديك أي سؤال، يكفي أن ترد على هذه الرسالة.\n\nفريق Cedar & Quay`,\n  },\n};\nreturn [{ json: { language: record.language, ...drafts[record.language] } }];\n"
+      }
+    },
+    {
+      "id": "d1dde146-827a-594f-88ef-8390e4f30098",
+      "name": "Save draft for approval",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1920,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=http://crm:3000/api/records/{{ $('Create employee record').first().json.record.id }}/draft",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "crm-api-token",
+          "name": "CRM API token"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "3a7168de-973a-56b8-bd57-00b31caf335d",
+      "name": "Write team messages",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2120,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const { record } = $('Create employee record').first().json;\nconst { tasks } = $('Build employee tasks').first().json;\nconst { role, start_date, department } = record.details;\n\n// Each team only hears about its own work. The key makes a repeat of a message a no-op.\nconst message = (owner, channel, title) => {\n  const own = tasks.filter((task) => task.owner === owner).map((task) => `${task.title} (${task.due_date})`);\n  return { json: {\n    key: `onboarding:${record.id}:${owner}`,\n    channel,\n    text: `New hire: ${record.name}, ${role}, starts ${start_date}. To do: ${own.join('; ')}.`,\n    title, // only the message with a title is mirrored to Notion, so the hire appears there once\n  } };\n};\nreturn [\n  message('hr', '#hr', record.name),\n  message('it', '#it', null),\n  message('manager', `#team-${department}`, null),\n];\n"
+      }
+    },
+    {
+      "id": "1bcc494d-52cd-5cb1-89db-0ebb7070cbac",
+      "name": "Notify team",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        2310,
+        300
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "onboarding-notify"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "dde6a521-cb16-5217-9b15-03326b3fe5ac",
+      "name": "Mark as active",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2500,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=http://crm:3000/api/records/{{ $('Create employee record').first().json.record.id }}/activate",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({}) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "crm-api-token",
+          "name": "CRM API token"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "executeOnce": true
+    },
+    {
+      "id": "966b3e84-757f-5ef1-8158-689bace77802",
+      "name": "Reply: done",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        2690,
+        300
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ result: 'done', record_id: $('Create employee record').first().json.record.id, tasks: $('Build employee tasks').first().json.tasks.length }) }}",
+        "options": {
+          "responseCode": 201
+        }
+      }
+    },
+    {
+      "id": "2a728cb3-bd90-5399-ae21-80f4b9a1ffef",
+      "name": "Note: 1. Check the form",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -60
+      ],
+      "parameters": {
+        "content": "## 1. Check the form\nUntrusted text is cleaned and validated. A bad form gets a clear 400 reply.",
+        "width": 780,
+        "height": 720,
+        "color": 4
+      }
+    },
+    {
+      "id": "dd1df160-5275-5582-833c-bfe7f4476ccf",
+      "name": "Note: 2. Avoid duplicates",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        730,
+        -60
+      ],
+      "parameters": {
+        "content": "## 2. Avoid duplicates\nThe CRM allows one record per email. An unfinished record is picked up where it stopped.",
+        "width": 570,
+        "height": 720,
+        "color": 5
+      }
+    },
+    {
+      "id": "dd7a685c-0758-56e5-a341-62d0eb97a8b7",
+      "name": "Note: 3. Set up the work",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1310,
+        -60
+      ],
+      "parameters": {
+        "content": "## 3. Set up the work\nTasks and the welcome draft are saved. The draft cannot send itself: a person approves it in the CRM.",
+        "width": 760,
+        "height": 720,
+        "color": 6
+      }
+    },
+    {
+      "id": "8109e624-baf5-5bec-802e-d887823fb830",
+      "name": "Note: 4. Tell the team, then finish",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2080,
+        -60
+      ],
+      "parameters": {
+        "content": "## 4. Tell the team, then finish\nThe record is marked active last, so a failed run can always be retried.",
+        "width": 760,
+        "height": 720,
+        "color": 3
+      }
+    }
+  ],
+  "connections": {
+    "Employee form": {
+      "main": [
+        [
+          {
+            "node": "Validate form",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate form": {
+      "main": [
+        [
+          {
+            "node": "Is it valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is it valid?": {
+      "main": [
+        [
+          {
+            "node": "Create employee record",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reply: fix the form",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create employee record": {
+      "main": [
+        [
+          {
+            "node": "Already onboarded?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Already onboarded?": {
+      "main": [
+        [
+          {
+            "node": "Reply: duplicate",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build employee tasks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build employee tasks": {
+      "main": [
+        [
+          {
+            "node": "Save tasks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save tasks": {
+      "main": [
+        [
+          {
+            "node": "Write welcome draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write welcome draft": {
+      "main": [
+        [
+          {
+            "node": "Save draft for approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save draft for approval": {
+      "main": [
+        [
+          {
+            "node": "Write team messages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write team messages": {
+      "main": [
+        [
+          {
+            "node": "Notify team",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify team": {
+      "main": [
+        [
+          {
+            "node": "Mark as active",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark as active": {
+      "main": [
+        [
+          {
+            "node": "Reply: done",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Dubai",
+    "errorWorkflow": "onboarding-errors"
+  },
+  "active": false,
+  "pinData": {},
+  "tags": []
+}
